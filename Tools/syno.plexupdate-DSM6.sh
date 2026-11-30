@@ -11,7 +11,7 @@
 # bash /volume1/homes/admin/scripts/bash/plex/syno.plexupdate/syno.plexupdate.sh
 
 # SCRIPT VERSION
-SPUScrpVer=3.1.3
+SPUScrpVer=3.1.4
 MinDSMVers=6.0
 # PRINT OUR GLORIOUS HEADER BECAUSE WE ARE FULL OF OURSELVES
 printf "\n"
@@ -265,7 +265,7 @@ else
   elif [ "$PlexChannl" -eq "8" ]; then
     # BETA SERVER UPDATE CHANNEL (REQUIRES PLEX PASS)
     ChannlName=Beta
-    ChannelUrl=$(echo "https://plex.tv/api/downloads/5.json?channel=plexpass&X-Plex-Token=$PlexOToken")
+    ChannelUrl=$(echo "https://plex.tv/api/downloads/5.json?channel=plexpass")
   else
     # REPORT ERROR IF UNRECOGNIZED CHANNEL SELECTION
     printf " %s\n" "Unable to indentify Server Update Channel (Public, Beta, etc) - exiting..."
@@ -276,7 +276,7 @@ else
 fi
 
 # SCRAPE PLEX FOR UPDATE INFO
-DistroJson=$(curl -m $NetTimeout -L -s $ChannelUrl)
+DistroJson=$(curl -m $NetTimeout -L -s -H "X-Plex-Token: $PlexOToken" "$ChannelUrl")
 if [ "$?" -eq "0" ]; then
   NewVerFull=$(jq --arg DSMplexNID "$DSMplexNID"                                -r '.nas[] | select(.id == $DSMplexNID) | .version'      < <(printf '%s' "$DistroJson"))
   NewVersion=$(grep -oP '^.+?(?=\-)'                                                                                                     < <(printf '%s' "$NewVerFull"))

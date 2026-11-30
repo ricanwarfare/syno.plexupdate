@@ -33,6 +33,12 @@ def bash(code, **env):
 
 
 class CompanionConfigTests(unittest.TestCase):
+    def test_plex_token_is_sent_as_a_header_not_a_query_parameter(self):
+        text = (ROOT / 'Tools/syno.plexupdate-DSM6.sh').read_text()
+        self.assertNotIn('X-Plex-Token=$PlexOToken', text)
+        self.assertNotIn('X-Plex-Token=', text.split('ChannelUrl=')[1].split('"')[0])
+        self.assertIn('-H "X-Plex-Token: $PlexOToken"', text)
+
     def test_config_cannot_execute_shell(self):
         for filename, folder, start, end in COMPANIONS:
             for payload in ('MinimumAge=$(touch {marker})',
