@@ -1,3 +1,22 @@
+## v4.8.7
+
+- Keep a late cancellation signal from re-waiting an already-reaped package process: a successful Plex restore is no longer recorded as "recovery failed" after its status was already collected, and the first non-zero restore status is preserved.
+- Disarm INT/TERM/HUP as the EXIT trap begins, and let a signal that arrives during cleanup return instead of exiting, so the updater lock and log redaction always complete.
+- Harden both companion scripts: `syno.plexupdate-reference.sh` and `Tools/syno.plexupdate-DSM6.sh` now parse only their four known `config.ini` settings instead of `source`-ing the file as root. A tampered config is reported and ignored, never executed. The reference snapshot's logs are created mode 600 and the Plex token is redacted after tee drains.
+- Add execution-proof regression tests for the companion loaders and the restore/cleanup races.
+
+### Updating
+
+Automatic script updates require `SelfUpdate=1` and respect `MinimumAge` (default: 7 days). Self-update replaces only `syno.plexupdate.sh`; the DSM6 companion in `Tools/` is a separate deployment and must be copied to the NAS manually to receive the config hardening. The new script takes effect on the following run.
+
+### Safety and verification
+
+- Independent review passed. All 27 regression tests pass using mocked Synology/network commands; Bash syntax and GitHub CI checks pass.
+- Live DSM/synopkg behavior and NAS-side companion execution have not been exercised as part of this release.
+- SIGKILL and power loss cannot run cleanup traps. A hung package operation intentionally retains the updater lock; inspect DSM before intervening.
+
+Release notes prepared by Hermes, Agustin's AI assistant.
+
 ## v4.8.6
 
 - Allow archived-package rollback without DNS, internet, GitHub checks or script self-update, including when `SelfUpdate=1` and `-m` are set.

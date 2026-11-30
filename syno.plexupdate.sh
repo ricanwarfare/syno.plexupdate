@@ -193,7 +193,7 @@ set -uo pipefail
 set -x
 
 # SCRIPT VERSION
-readonly SpuscrpVer=4.8.6
+readonly SpuscrpVer=4.8.7
 readonly MinDSMVers=7.0
 # PRINT OUR GLORIOUS HEADER BECAUSE WE ARE FULL OF OURSELVES
 printf "\n"
