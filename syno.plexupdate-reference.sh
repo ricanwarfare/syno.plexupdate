@@ -1,6 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC2154,SC2181
-# shellcheck source=/dev/null
+# Security-hardened upstream v4.7.0 snapshot: config parsing and private/redacted logs
+# intentionally diverge from upstream.
 #
 # A script to automagically update Plex Media Server on Synology NAS
 # This must be run as root to natively control running services
@@ -17,8 +18,43 @@ SrceFllPth=$(readlink -f "${BASH_SOURCE[0]}")
 SrceFolder=$(dirname "$SrceFllPth")
 SrceFileNm=${SrceFllPth##*/}
 
-# REDIRECT STDOUT TO TEE IN ORDER TO DUPLICATE THE OUTPUT TO THE TERMINAL AS WELL AS A .LOG FILE
+# REDIRECT STDOUT TO TEE AND KEEP BOTH LOGS PRIVATE.
+umask 077
+for _logf in "$SrceFllPth.log" "$SrceFllPth.debug"; do
+  touch "$_logf" && chmod 600 "$_logf" || exit 1
+done
+PlexOToken=""
+redact_secrets_from_logs() {
+  local _logf line
+  for _logf in "$SrceFllPth.debug" "$SrceFllPth.log"; do
+    [ -f "$_logf" ] || continue
+    # Literal replacement also handles tokens containing regexp metacharacters.
+    # Unlike grep -v, this succeeds even when every line contains the token.
+    while IFS= read -r line || [ -n "$line" ]; do
+      if [ -n "${PlexOToken:-}" ]; then
+        line=${line//"$PlexOToken"/****REDACTED****}
+      fi
+      printf '%s\n' "$line"
+    done < "$_logf" > "$_logf.redacted"
+    sed -i 's/\(X-Plex-Token: \)[^ "]*/\1****REDACTED****/g' "$_logf.redacted"
+    chmod 600 "$_logf.redacted"
+    mv -f "$_logf.redacted" "$_logf"
+  done
+}
+cleanup_reference_logs() {
+  local rc=$?
+  { set +x; } 2>/dev/null
+  # Close the writer and drain tee before scrubbing, so it cannot re-add secrets.
+  exec 1>&3 2>&4
+  wait "$LogTeePID" || true
+  redact_secrets_from_logs
+  exec 3>&- 4>&-
+  return "$rc"
+}
+exec 3>&1 4>&2
 exec > >(tee "$SrceFllPth.log") 2>"$SrceFllPth.debug"
+LogTeePID=$!
+trap cleanup_reference_logs EXIT
 
 # ENABLE XTRACE OUTPUT FOR DEBUG FILE
 set -x
@@ -65,10 +101,61 @@ create_or_update_config() {
 }
 create_or_update_config "$SrceFolder/config.ini"
 
-# LOAD CONFIG FILE IF IT EXISTS
-if [ -f "$SrceFolder/config.ini" ]; then
-  source "$SrceFolder/config.ini"
-fi
+# LOAD CONFIG FILE -- PARSED, NEVER EXECUTED
+# Accept only the four original settings; shell code and unknown keys are ignored.
+load_config() {
+  local ConfigFile="$1" line key value
+  [ -f "$ConfigFile" ] || return 0
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    # Skip blank lines and comments.
+    case "$line" in
+      ''|\#*) continue ;;
+    esac
+    # Anything that is not KEY=VALUE is not a setting; never execute it.
+    case "$line" in
+      *=*) ;;
+      *)
+        printf ' %s\n' "* SECURITY: ignoring non-setting line in config.ini: ${line:0:60}"
+        continue
+        ;;
+    esac
+
+    key=${line%%=*}
+    value=${line#*=}
+    # Trim whitespace, then one layer of matching quotes.
+    key=$(printf '%s' "$key" | tr -d '[:space:]')
+    value=$(printf '%s' "$value" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+                                          -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/")
+
+    case "$key" in
+      MinimumAge|OldUpdates|NetTimeout)
+        if [[ $value =~ ^[0-9]+$ ]]; then
+          printf -v "$key" '%s' "$value"
+        else
+          printf ' %s\n' "* SECURITY: ignoring non-numeric $key in config.ini: ${value:0:40}"
+        fi
+        ;;
+      SelfUpdate)
+        if [[ $value =~ ^[01]$ ]]; then
+          printf -v "$key" '%s' "$value"
+        else
+          printf ' %s\n' "* SECURITY: ignoring invalid SelfUpdate in config.ini: ${value:0:40}"
+        fi
+        ;;
+      *)
+        printf ' %s\n' "* SECURITY: ignoring unknown setting in config.ini: ${key:0:40}"
+        ;;
+    esac
+  done < "$ConfigFile"
+}
+load_config "$SrceFolder/config.ini"
+
+# Retain the original defaults when a setting is missing or rejected.
+MinimumAge="${MinimumAge:-7}"
+OldUpdates="${OldUpdates:-60}"
+NetTimeout="${NetTimeout:-900}"
+SelfUpdate="${SelfUpdate:-0}"
 
 # PRINT SCRIPT STATUS/DEBUG INFO
 printf '%16s %s\n'                   "Script:" "$SrceFileNm"
@@ -319,8 +406,10 @@ else
   mkdir -p "$SrceFolder/Archive/Packages"
 fi
 
-# SCRAPE PLEX ONLINE TOKEN
+# SCRAPE PLEX ONLINE TOKEN WITHOUT EXPOSING IT IN XTRACE
+{ set +x; } 2>/dev/null
 PlexOToken=$(grep -oP "PlexOnlineToken=\"\K[^\"]+"     "$PlexFolder/Preferences.xml")
+set -x
 # SCRAPE PLEX SERVER UPDATE CHANNEL
 PlexChannl=$(grep -oP "ButlerUpdateChannel=\"\K[^\"]+" "$PlexFolder/Preferences.xml")
 [ -n "$UpdtChannl" ] && PlexChannl="$UpdtChannl" # Override with command line option

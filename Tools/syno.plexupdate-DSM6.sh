@@ -56,9 +56,61 @@ if [ ! -f "$SPUSFolder/config.ini" ]; then
   printf "%s\n"    "SelfUpdate=0"                                                           >> "$SPUSFolder/config.ini"
   ExitStatus=1
 fi
-if [ -f "$SPUSFolder/config.ini" ]; then
-  . "$SPUSFolder/config.ini"
-fi
+# LOAD CONFIG FILE -- PARSED, NEVER EXECUTED
+# Accept only the four original settings; shell code and unknown keys are ignored.
+load_config() {
+  local ConfigFile="$1" line key value
+  [ -f "$ConfigFile" ] || return 0
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    # Skip blank lines and comments.
+    case "$line" in
+      ''|\#*) continue ;;
+    esac
+    # Anything that is not KEY=VALUE is not a setting; never execute it.
+    case "$line" in
+      *=*) ;;
+      *)
+        printf ' %s\n' "* SECURITY: ignoring non-setting line in config.ini: ${line:0:60}"
+        continue
+        ;;
+    esac
+
+    key=${line%%=*}
+    value=${line#*=}
+    # Trim whitespace, then one layer of matching quotes.
+    key=$(printf '%s' "$key" | tr -d '[:space:]')
+    value=$(printf '%s' "$value" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+                                          -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/")
+
+    case "$key" in
+      MinimumAge|OldUpdates|NetTimeout)
+        if [[ $value =~ ^[0-9]+$ ]]; then
+          printf -v "$key" '%s' "$value"
+        else
+          printf ' %s\n' "* SECURITY: ignoring non-numeric $key in config.ini: ${value:0:40}"
+        fi
+        ;;
+      SelfUpdate)
+        if [[ $value =~ ^[01]$ ]]; then
+          printf -v "$key" '%s' "$value"
+        else
+          printf ' %s\n' "* SECURITY: ignoring invalid SelfUpdate in config.ini: ${value:0:40}"
+        fi
+        ;;
+      *)
+        printf ' %s\n' "* SECURITY: ignoring unknown setting in config.ini: ${key:0:40}"
+        ;;
+    esac
+  done < "$ConfigFile"
+}
+load_config "$SPUSFolder/config.ini"
+
+# Retain the original defaults when a setting is missing or rejected.
+MinimumAge="${MinimumAge:-7}"
+OldUpdates="${OldUpdates:-60}"
+NetTimeout="${NetTimeout:-900}"
+SelfUpdate="${SelfUpdate:-0}"
 
 #CHECK IF SCRIPT IS ARCHIVED
 if [ ! -d "$SPUSFolder/Archive/Scripts" ]; then
