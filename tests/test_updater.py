@@ -103,6 +103,38 @@ tar() { return 0; }
             self.assertEqual(run(code, **dict(values, STOP_RC='1')).returncode, 1)
             self.assertEqual(Path(values['CALL_LOG']).read_text(), 'status\nstop\n')
 
+    def test_late_signal_after_wait_reaped_package_keeps_status(self):
+        """A signal landing between `wait` collecting the restore status and
+        the generation check must not re-wait an already-reaped PID.
+
+        A re-wait can answer 127 ("not a child of this shell") instead of the
+        status already collected, which would turn a successful restore into
+        a false recovery failure. Local bash builds cache the status, so
+        model the DSM failure mode with a stub.
+        """
+        code = section('# Package operations are asynchronous', 'cleanup_updater() {')
+        code += '''
+stub_first=true
+wait() {
+  if [ "$stub_first" = true ]; then
+    stub_first=false
+    cancel_updater 143
+    return 0
+  fi
+  return 127
+}
+PackagePID=4242
+RecoveryRunning=true
+PackageLaunching=false
+CancellationGeneration=0
+CancellationStatus=0
+wait_package_operation
+printf '%s' "$?"
+'''
+        result = run(code)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, '0', result.stdout + result.stderr)
+
     def test_invalid_release_date_does_not_pass_zero_day_threshold(self):
         code = section(
             '  # CALCULATE NEW PACKAGE AGE', '\nelse\n  printf')

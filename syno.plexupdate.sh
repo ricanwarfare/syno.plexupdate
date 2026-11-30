@@ -61,9 +61,16 @@ RecoveryRunning=false
 RecoveryFailed=false
 InstallOutput=""
 PackageLaunching=false
+CleaningUp=false
 CancellationStatus=0
 CancellationGeneration=0
 cancel_updater() {
+  # A signal delivered while the EXIT trap is already unwinding must not exit
+  # from inside it: that skips the deferred wait, log redaction, and lock
+  # removal in cleanup_updater below.
+  if [ "$CleaningUp" = true ]; then
+    return 0
+  fi
   # Do not exit between spawning an operation and recording its PID.
   if [ "$PackageLaunching" = true ] || [ "$RecoveryRunning" = true ]; then
     CancellationGeneration=$((CancellationGeneration + 1))
@@ -83,12 +90,21 @@ run_package_operation() {
   wait_package_operation
 }
 wait_package_operation() {
-  local rc=0 generation
+  local rc=0 generation previous_rc=127
   if [ -n "$PackagePID" ]; then
     while true; do
-      rc=0
       generation=$CancellationGeneration
+      rc=0
       wait "$PackagePID" || rc=$?
+      # A re-wait on a process this shell already reaped can answer 127
+      # ("not a child of this shell") instead of the status the first wait
+      # collected. A signal landed after the real status was harvested:
+      # keep it rather than recording a successful restore as a failure.
+      if [ "$rc" -eq 127 ]; then
+        rc=$previous_rc
+        break
+      fi
+      previous_rc=$rc
       # Restore owns cancellation until its result has been recorded. Signals
       # interrupt Bash's wait, not synopkg; reap its real result on the next wait.
       if [ "$RecoveryRunning" = true ] && [ "$generation" -ne "$CancellationGeneration" ]; then
@@ -147,7 +163,10 @@ install_plex_package() {
   return "$rc"
 }
 cleanup_updater() {
-  local rc=$?
+  # Set this before anything else: a signal arriving at EXIT-trap entry must
+  # not take cancel_updater's direct-exit branch and strand the lock.
+  CleaningUp=true
+  local rc=${1:-0}
   # Repeated TERM/INT must not interrupt the wait and release the lock early.
   trap '' INT TERM HUP
   CancellationStatus=0
@@ -162,7 +181,7 @@ cleanup_updater() {
   rmdir "$LOCKDIR" 2>/dev/null
   exit "$rc"
 }
-trap cleanup_updater EXIT
+trap 'cleanup_updater "$?"' EXIT
 trap 'cancel_updater 130' INT
 trap 'cancel_updater 143' TERM
 trap 'cancel_updater 129' HUP

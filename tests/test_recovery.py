@@ -215,6 +215,22 @@ case "$1" in'''))
     def test_int_rollback_waits_for_installer_before_recovery(self):
         self.interrupted(True, sig=signal.SIGINT)
 
+    def test_signal_at_cleanup_entry_still_releases_lock(self):
+        """A TERM delivered as the EXIT trap starts must not take
+        cancel_updater's direct-exit branch and strand the lock directory."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root, env = self.fixture(tmp)
+            script = root / 'updater.sh'
+            source = script.read_text()
+            marker = ("  # Repeated TERM/INT must not interrupt the wait and release the lock early.\n"
+                      "  trap '' INT TERM HUP\n")
+            self.assertIn(marker, source, 'cleanup trap entry point missing')
+            script.write_text(source.replace(marker, "  kill -TERM \"$$\"\n" + marker))
+            result = subprocess.run(['bash', str(script), '-r'], env=env,
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse((root / 'lock').exists())
+
     def test_unknown_initial_state_refuses_before_stop_or_install(self):
         with tempfile.TemporaryDirectory() as tmp:
             root, env = self.fixture(tmp, 'unknown')
