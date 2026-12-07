@@ -39,6 +39,20 @@ class CompanionConfigTests(unittest.TestCase):
         self.assertNotIn('X-Plex-Token=', text.split('ChannelUrl=')[1].split('"')[0])
         self.assertIn('-H "X-Plex-Token: $PlexOToken"', text)
 
+    def test_companion_status_never_prints_the_plex_token(self):
+        """The scheduled task captures stdout into a log, so the status block
+        must report the token's presence, never its value."""
+        text = (ROOT / 'Tools/syno.plexupdate-DSM6.sh').read_text()
+        code = cut(text, '# PRINT PLEX STATUS/DEBUG INFO', '# COMPARE PLEX VERSIONS')
+        marker = 'sentinel-token-9f2c'
+        result = bash(code, PlexOToken=marker, NewVersion='', SynoHModel='DS920+',
+                      ArchFamily='x86_64', DSMVersion='6.2.4', PlexFolder='/plex',
+                      RunVersion='1.32.0', ChannlName='Public', NewVerDate='0',
+                      PackageAge='0')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(marker, result.stdout)
+        self.assertIn('Plex Token:', result.stdout)
+
     def test_config_cannot_execute_shell(self):
         for filename, folder, start, end in COMPANIONS:
             for payload in ('MinimumAge=$(touch {marker})',

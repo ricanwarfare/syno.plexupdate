@@ -322,7 +322,13 @@ rm "$SPUSFolder/Archive/Packages/changelog.new" "$SPUSFolder/Archive/Packages/ch
 # PRINT PLEX STATUS/DEBUG INFO
 printf "%16s %s\n"         "Synology:" "$SynoHModel ($ArchFamily), DSM $DSMVersion"
 printf "%16s %s\n"         "Plex Dir:" "$PlexFolder"
-printf "%16s %s\n"       "Plex Token:" "$PlexOToken"
+# Never print the token: the scheduled task captures this output into a log. Say
+# whether one was found, and where to get it, without disclosing the value.
+if [ -n "${PlexOToken:-}" ]; then
+  printf "%16s %s\n"       "Plex Token:" "found (hidden; see Preferences.xml)"
+else
+  printf "%16s %s\n"       "Plex Token:" "MISSING (check PlexFolder/Preferences.xml)"
+fi
 printf "%16s %s\n"      "Running Ver:" "$RunVersion"
 if [ "$NewVersion" != "" ]; then
   printf "%16s %s\n"     "Online Ver:" "$NewVersion ($ChannlName Channel)"
